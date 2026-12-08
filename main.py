@@ -6,6 +6,7 @@ import numpy.typing as npt
 from numpy.fft import fft, fftshift, ifft, ifft2, ifftshift
 from PIL import Image, ImageShow
 import scipy 
+import argparse
 
 
 def rotate(image: np.ndarray, angle: float) -> npt.NDArray:
@@ -36,7 +37,7 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
     D = math.ceil(math.hypot(H, W))
 
     # We maken de padded images met dimensies DxD en fullen het met nullen
-    padded = np.zeros((D, D), dtype=float) 
+    padded = np.zeros((D, D), dtype=np.float64) 
 
     # We berekenen hier de startcoordinaten
     y0 = (D - H) // 2
@@ -56,17 +57,18 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
 
     # We initializeren hier het sinogram
     # We gaan er even van uit dat we een sensor voor elke pixel rij hebben (wat logisch is want we willen door elke pixel een straal trekken)
-    sinogram = np.zeros((D, num_angles), dtype=np.float32)
+    sinogram = np.zeros((D, num_angles), dtype=np.float64)
 
     for m, theta in enumerate(angles):
         rotated = rotate(padded, -theta)
 
         # Lees alle projecties  af op de x-as
         sinogram[:, m] = rotated.sum(axis=0)
+        # sinogram[m, :] = rotated.sum(axis=0)
 
     return sinogram
 
-def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
+def CTSlice(sinogram: np.ndarray, max_angle = 360.0):
     N, M = sinogram.shape
     G_t = fftshift(fft(ifftshift(sinogram, axes=0),  axis=0), axes=0) # 1D-fft langs de p-as, elke colom apart
 # Wanneer het element in een lus gelijk is aan 180 graden. Moeten we de naar de 0-colom gaan en de frequentie spiegelen. In plaats van hier een check op uit te voeren kunnen we op de laatste colom gewoon een nieuwe colom met de de gespiegelde waarden van de 0-de colom bevat invoegen
@@ -93,11 +95,6 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
 
     spec2D = np.zeros((N, N), dtype=np.complex128)
 
-    maxF = N - 1
-    minF = 0
-
-    maxT = M - 1
-    minT = 0
 
     for u in range(N):
         for v in range(N):
@@ -136,7 +133,7 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
             # Hetzelfde voor de hoek
             k = f + N/2
             # M is het aantal hoeken
-            m = theta * (M / 180.0)
+            m = theta * (M / max_angle)
 
             # if m == max_angle:
             #     m = 0
@@ -146,10 +143,6 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
                 continue
 
             # Interpolate from G om complex nummer te vinden
-            # p1 = math.floor(theta), math.ceil(f)
-            # p2 = math.ceil(theta), math.ceil(f)
-            # p3 = math.ceil(theta), math.floor(f)
-            # p4 = math.floor(theta), math.floor(f)
             # BELANGRIJK: Moduli mogen hier niet gedaan  worden tenzij het een 360° sinogram is. Want anders gaan we niet rond.
             k0 = math.floor(k)
             k1 = (k0 + 1)
@@ -161,9 +154,8 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
             m0 = math.floor(m)
             m1 = (m0 + 1)
 
-            secondsign= 1
-            if max_angle == 360 and m1 == max_angle:
-                # secondsign = -1
+            # Als we bezig zijn met een 360° sinogram dan kunnen we gewoon aansluiten aan 0 maar dit gaat niet voor een 180° sinogram
+            if max_angle == 360 and m1 == M:
                 m1 = 0
 
             # Vind alle afstanden tot het berekende punt naar alle omliggende punten
@@ -190,11 +182,8 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
             # vP3 = G[np.clip(k0, minF, maxF), np.clip(m1, minT, maxT)]
             # vP4 = G[np.clip(k1, minF, maxF), np.clip(m1, minT, maxT)]
 
-            k2 = math.ceil(N/2 - secondsign * k0)
-            k3 = math.ceil(N/2 - secondsign * k1)
 
             print("k0: ", k0, " k1: ", k1)
-            print("k2: ", k2, " k3: ", k3)
             vP1 = G[k0, m0]
             vP2 = G[k1, m0]
             vP3 = G[k0, m1]
@@ -222,21 +211,24 @@ def to_polar_coords(sinogram: np.ndarray, max_angle = 360.0):
     return spec2D
 
 
-def inverse_fourier_slice(image: np.ndarray, num_angles=20):
-    # Ik denk dat we hier ok nog onze verschillende hoeken gaan moeten gebruiken om een totaal beeld en niet één enkele slice te laten genereren
-    # Kunnen we dat doen door misschien dezelfde image te nemen, constant te roteren van 0-180 graden en dit overal te overlayen en te schrijven naar een nieuwe image?
 
+def main(args):
+    img = []
 
-    return ifftshift(ifft2(fftshift(image)))
-
-def main():
-    img = Image.open("Data/Parallel Projection/sino_circle.png")
+    if args.input != "":
+        img = Image.open(args.input)
+    else:
+        img = Image.open("Data/Parallel Projection/SheppLoganPhantom.png")
+    # img = Image.open("Data/Parallel Projection/Lotus.png")
     # img = Image.open("Data/test3.png")
 
     img_ar = np.array(img)
     # img_ar = np.ndarray(img)
 
-    num_angles = 100
+    num_angles = 1000
+
+    # if args.angles != None:
+    #     num_angles = args.angles
 
 
     # TODO: Eigen sinogram generatie nog fixen, klopt nog niet helemaal precies
@@ -256,11 +248,16 @@ def main():
 
     # print(img.size)
 
+    max_angle = 360 if args.angles == None else int(args.angles)
+
+    print(max_angle)
     # TODO: Deze functie deftig schrijven
-    F_cart = to_polar_coords(sinogram, 180)
+    # F_cart = CTSlice(sinogram, 180)
+    F_cart = CTSlice(sinogram, max_angle)
     # imfft = to_polar_coords(np.ndarray())
     #
-    imfft_im = Image.fromarray(np.log1p(np.abs(F_cart)))
+    # imfft_im = Image.fromarray(np.log1p(np.abs(F_cart)))
+    imfft_im = Image.fromarray(np.real(np.abs(F_cart)))
 
     ImageShow.show(imfft_im)
 
@@ -287,6 +284,12 @@ def main():
     # ImageShow.show(reverse_im)
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Process image parameters")
+    parser.add_argument("input", help="input file name")
+    parser.add_argument("-a", "--angles", help="sinogram angle size")
+    parser.add_argument("-s", "--sinogram-generation", help="Indicate if sinogram still needs to be generated for this image")
+
+    args = parser.parse_args()
+    main(args)
 
 
