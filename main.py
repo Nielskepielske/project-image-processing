@@ -70,19 +70,28 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
 def FBP(sinogram: np.ndarray, max_angle_deg=360.0):
     N, M = sinogram.shape
     distPerPix = 2.0/M
-    filtered = filtersino(sinogram, N, M)
+    filtered = filtersino(sinogram, N, M, distPerPix)
     bpj = backprojection(filtered, M, distPerPix, max_angle_deg)
     return bpj
 
-def filtersino(sinogram: np.ndarray, nAngles:int, nDet:int):
-    sn = Image.fromarray(np.real(sinogram))
-    sn.show()
-
+def filtersino(sinogram: np.ndarray, nAngles:int, nDet:int, pixdist:float):
+    #Image.fromarray(np.real(sinogram)).show()
     inc = np.ceil(np.log2(2 * nDet))
     padding = int(2 ** inc)
-    print("inc", inc, "pad", padding)
+    # print("inc", inc, "pad", padding)
 
-    return sinogram
+    # fft voor elke y 
+    ramp = np.abs(np.fft.fftfreq(padding, d=pixdist))
+    balance = np.fft.fft(sinogram, padding, axis=1)
+
+    # Image.fromarray(np.real(ramp)).show()
+    # Image.fromarray(np.real(balance)).show()
+
+    res = np.real(np.fft.ifft(balance * ramp, axis=1))
+    trim = res[:, :nDet]
+    Image.fromarray(trim).show()
+
+    return trim
 
 def backprojection(sinogram: np.ndarray, pixcount: int, pixdist: float, max_angle = 360.0):
     # assume the angles in the sinogram are evenly spread over max_angle
