@@ -26,7 +26,6 @@ def rotate(image: np.ndarray, angle: float) -> npt.NDArray:
     return rotated
 
 
-
 def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
     # Gebruikt om de hoogte van het sinogram te definieren en hoeveel "sensors" er gebruikt worden
     # p_max = 100
@@ -68,10 +67,53 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
 
     return sinogram
 
+def backprojection(sinogram: np.ndarray, max_angle = 360.0):
+    # assume the angles in the sinogram are evenly spread over max_angle
+    N, M = sinogram.shape
+
+    numAngles = N
+    span = np.deg2rad(max_angle)
+    angles = np.linspace(0, span, numAngles, endpoint=False)
+    # spacing between angles
+    dTheta = span / numAngles
+    print("theta: ", dTheta, "numAngles: ", numAngles)
+
+    # MxM image
+    pixel_size = 2.0 / M
+    coords = (np.arange(M) - (M - 1) / 2.0) * pixel_size
+    x, y = np.meshgrid(coords, coords)
+
+    # detector bin positions, zelfde spacing als the pixels
+    numDet = M
+    detectors = (np.arange(numDet) - (numDet - 1) / 2.0) * pixel_size
+
+    # moet numDet zijn of er gaat wa mis
+    image = np.zeros((numDet, numDet))
+
+    for a, theta in enumerate(angles):
+    #     tx = x * np.cos(theta)
+    #     ty = y * np.sin(theta)
+    #     t = tx + ty
+        t = x * np.cos(theta) + y * np.sin(theta)
+        interp = np.interp(t.ravel(), detectors, sinogram[a], left=0, right=0)
+        image += interp.reshape(M, M)
+
+    # values zijn x2 als ge rond gaat
+    if np.isclose(max_angle, 360.0):
+        dTheta *= 0.5
+    elif max_angle > 180.0:
+        raise ValueError("max angle moet 180 of 360 zijn")
+
+    return image * dTheta
+
+
+
+
 def CTSlice(sinogram: np.ndarray, max_angle = 360.0):
     N, M = sinogram.shape
     G_t = fftshift(fft(ifftshift(sinogram, axes=0),  axis=0), axes=0) # 1D-fft langs de p-as, elke colom apart
 # Wanneer het element in een lus gelijk is aan 180 graden. Moeten we de naar de 0-colom gaan en de frequentie spiegelen. In plaats van hier een check op uit te voeren kunnen we op de laatste colom gewoon een nieuwe colom met de de gespiegelde waarden van de 0-de colom bevat invoegen
+
     # TODO:
     # G[M, 0:N] = G[0, N:0]
 
@@ -167,8 +209,8 @@ def CTSlice(sinogram: np.ndarray, max_angle = 360.0):
             # Vind alle values van de punten nog checken of deze oproep wel effectief klopt
             # print("p1: ", p1)
             # print("NxM: ", N , "x" , M)
-            print("(theta, f): ", theta , "," , f)
-            print("(k, m): ", k , "," , m)
+            # print("(theta, f): ", theta , "," , f)
+            # print("(k, m): ", k , "," , m)
             # vP1 = G[p1[0], p1[1]]
             # vP2 = G[p2[0], p2[1]]
             # vP3 = G[p3[0], p3[1]]
@@ -183,7 +225,7 @@ def CTSlice(sinogram: np.ndarray, max_angle = 360.0):
             # vP4 = G[np.clip(k1, minF, maxF), np.clip(m1, minT, maxT)]
 
 
-            print("k0: ", k0, " k1: ", k1)
+            #print("k0: ", k0, " k1: ", k1)
             vP1 = G[k0, m0]
             vP2 = G[k1, m0]
             vP3 = G[k0, m1]
@@ -238,7 +280,7 @@ def main(args):
     # sin_im = Image.fromarray(img)
 
     # ImageShow.show(sin_im)
-    img.show()
+    # img.show()
 
     sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
     sinogram[0:img.size[1], 0:img.size[0]] = img
@@ -251,9 +293,15 @@ def main(args):
     max_angle = 360 if args.angles == None else int(args.angles)
 
     print(max_angle)
+
+    img_bp = backprojection(sinogram, max_angle)
+    ImageShow.show(Image.fromarray(np.real(img_bp)))
+
     # TODO: Deze functie deftig schrijven
     # F_cart = CTSlice(sinogram, 180)
+
     F_cart = CTSlice(sinogram, max_angle)
+
     # imfft = to_polar_coords(np.ndarray())
     #
     # imfft_im = Image.fromarray(np.log1p(np.abs(F_cart)))
@@ -269,7 +317,7 @@ def main(args):
     # print("F_cart:", F_cart.dtype, "NaNs:", np.isnan(F_cart).sum(), "min/max:", np.nanmin(np.abs(F_cart)), np.nanmax(np.abs(F_cart)))
     # print("image: ", image.dtype,  "NaNs:", np.isnan(image).sum(),  "min/max:", np.nanmin(image), np.nanmax(image))
 
-    
+
     image_arr = Image.fromarray(np.interp(np.real(image), (np.real(image).min(), np.real(image).max()), (0.0, 255.0)).astype(np.uint8))
     ImageShow.show(image_arr)
 
