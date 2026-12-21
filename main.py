@@ -67,7 +67,24 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
 
     return sinogram
 
-def backprojection(sinogram: np.ndarray, max_angle = 360.0):
+def FBP(sinogram: np.ndarray, max_angle_deg=360.0):
+    N, M = sinogram.shape
+    distPerPix = 2.0/M
+    filtered = filtersino(sinogram, N, M)
+    bpj = backprojection(filtered, M, distPerPix, max_angle_deg)
+    return bpj
+
+def filtersino(sinogram: np.ndarray, nAngles:int, nDet:int):
+    sn = Image.fromarray(np.real(sinogram))
+    sn.show()
+
+    inc = np.ceil(np.log2(2 * nDet))
+    padding = int(2 ** inc)
+    print("inc", inc, "pad", padding)
+
+    return sinogram
+
+def backprojection(sinogram: np.ndarray, pixcount: int, pixdist: float, max_angle = 360.0):
     # assume the angles in the sinogram are evenly spread over max_angle
     N, M = sinogram.shape
 
@@ -79,13 +96,12 @@ def backprojection(sinogram: np.ndarray, max_angle = 360.0):
     print("theta: ", dTheta, "numAngles: ", numAngles)
 
     # MxM image
-    pixel_size = 2.0 / M
-    coords = (np.arange(M) - (M - 1) / 2.0) * pixel_size
+    coords = (np.arange(pixcount) - (pixcount - 1) / 2.0) * pixdist 
     x, y = np.meshgrid(coords, coords)
 
     # detector bin positions, zelfde spacing als the pixels
-    numDet = M
-    detectors = (np.arange(numDet) - (numDet - 1) / 2.0) * pixel_size
+    numDet = pixcount
+    detectors = (np.arange(numDet) - (numDet - 1) / 2.0) * pixdist
 
     # moet numDet zijn of er gaat wa mis
     image = np.zeros((numDet, numDet))
@@ -96,7 +112,7 @@ def backprojection(sinogram: np.ndarray, max_angle = 360.0):
     #     t = tx + ty
         t = x * np.cos(theta) + y * np.sin(theta)
         interp = np.interp(t.ravel(), detectors, sinogram[a], left=0, right=0)
-        image += interp.reshape(M, M)
+        image += interp.reshape(pixcount, pixcount)
 
     # values zijn x2 als ge rond gaat
     if np.isclose(max_angle, 360.0):
@@ -294,7 +310,7 @@ def main(args):
 
     print(max_angle)
 
-    img_bp = backprojection(sinogram, max_angle)
+    img_bp = FBP(sinogram, max_angle)
     ImageShow.show(Image.fromarray(np.real(img_bp)))
 
     # TODO: Deze functie deftig schrijven
@@ -331,6 +347,27 @@ def main(args):
     #
     # ImageShow.show(reverse_im)
 
+def tmpmain(args):
+    img = []
+
+    if args.input != "":
+        img = Image.open(args.input)
+    else:
+        img = Image.open("Data/Parallel Projection/SheppLoganPhantom.png")
+    img_ar = np.array(img)
+
+    num_angles = 1000
+
+    sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
+    sinogram[0:img.size[1], 0:img.size[0]] = img
+
+    max_angle = 360 if args.angles == None else int(args.angles)
+
+    print(max_angle)
+
+    img_bp = FBP(sinogram, max_angle)
+    ImageShow.show(Image.fromarray(np.real(img_bp)))
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Process image parameters")
     parser.add_argument("input", help="input file name")
@@ -338,6 +375,6 @@ if __name__ == "__main__":
     parser.add_argument("-s", "--sinogram-generation", help="Indicate if sinogram still needs to be generated for this image")
 
     args = parser.parse_args()
-    main(args)
+    tmpmain(args)
 
 
