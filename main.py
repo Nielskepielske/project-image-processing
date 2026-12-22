@@ -67,37 +67,43 @@ def generate_sinogram(image: np.ndarray, num_angles) -> npt.NDArray:
 
     return sinogram
 
-def FBP(sinogram: np.ndarray, max_angle_deg=360.0):
+def FBP(sinogram: np.ndarray, max_angle_deg=360.0, pixcount=None, distPerPix=None):
     N, M = sinogram.shape
-    distPerPix = 2.0/M
-    filtered = filtersino(sinogram, N, M, distPerPix)
-    bpj = backprojection(filtered, M, distPerPix, max_angle_deg)
+    pixcount = pixcount or M
+    distPerPix = distPerPix or 2.0 / pixcount
+    detCount = M
+
+    # noise van streaks verminderen
+    upsampled = upsample_angles(sinogram, 5)
+
+    filtered = filtersino(upsampled, detCount, distPerPix)
+    bpj = backprojection(filtered, upsampled.shape[0], detCount, distPerPix, max_angle_deg)
     return bpj
 
-def filtersino(sinogram: np.ndarray, nAngles:int, nDet:int, pixdist:float):
+def filtersino(sinogram: np.ndarray,nDet:int, pixdist:float):
     #Image.fromarray(np.real(sinogram)).show()
     inc = np.ceil(np.log2(2 * nDet))
     padding = int(2 ** inc)
     # print("inc", inc, "pad", padding)
 
     # fft voor elke y 
-    ramp = np.abs(np.fft.fftfreq(padding, d=pixdist))
+
+    f = np.fft.fftfreq(padding, d=pixdist)
+    # Hamming window, maakt de filter wat zachter
+    ramp = np.abs(f) * (0.54 + 0.46 * np.cos(np.pi * f / (0.5 / pixdist)))
+    #ramp = np.abs(np.fft.fftfreq(padding, d=pixdist))
     balance = np.fft.fft(sinogram, padding, axis=1)
 
     # Image.fromarray(np.real(ramp)).show()
     # Image.fromarray(np.real(balance)).show()
 
+
     res = np.real(np.fft.ifft(balance * ramp, axis=1))
     trim = res[:, :nDet]
-    Image.fromarray(trim).show()
 
     return trim
 
-def backprojection(sinogram: np.ndarray, pixcount: int, pixdist: float, max_angle = 360.0):
-    # assume the angles in the sinogram are evenly spread over max_angle
-    N, M = sinogram.shape
-
-    numAngles = N
+def backprojection(sinogram: np.ndarray, numAngles:int, pixcount: int, pixdist: float, max_angle = 360.0):
     span = np.deg2rad(max_angle)
     angles = np.linspace(0, span, numAngles, endpoint=False)
     # spacing between angles
@@ -108,18 +114,20 @@ def backprojection(sinogram: np.ndarray, pixcount: int, pixdist: float, max_angl
     coords = (np.arange(pixcount) - (pixcount - 1) / 2.0) * pixdist 
     x, y = np.meshgrid(coords, coords)
 
+
     # detector bin positions, zelfde spacing als the pixels
-    numDet = pixcount
-    detectors = (np.arange(numDet) - (numDet - 1) / 2.0) * pixdist
+    numDet = sinogram.shape[1]
+    detectors = ((np.arange(numDet) - (numDet - 1) / 2.0) - 0.5) * pixdist
 
     # moet numDet zijn of er gaat wa mis
-    image = np.zeros((numDet, numDet))
+    image = np.zeros((pixcount, pixcount))
+    #image = np.zeros((numDet, numDet))
 
     for a, theta in enumerate(angles):
     #     tx = x * np.cos(theta)
     #     ty = y * np.sin(theta)
     #     t = tx + ty
-        t = x * np.cos(theta) + y * np.sin(theta)
+        t = x * np.cos(theta) - y * np.sin(theta)
         interp = np.interp(t.ravel(), detectors, sinogram[a], left=0, right=0)
         image += interp.reshape(pixcount, pixcount)
 
@@ -131,6 +139,18 @@ def backprojection(sinogram: np.ndarray, pixcount: int, pixdist: float, max_angl
 
     return image * dTheta
 
+# duplicate & extrapolate om nog wa samples te maken, het undersampled rn
+# generated
+def upsample_angles(sino, k):
+    if k == 1: return sino
+    out = []
+    ext = np.vstack([sino, sino[0][::-1]])
+    for i in range(len(sino) * k):
+        p = i / k
+        i0 = int(p)
+        w = p - int(p)
+        out.append((1 - w) * ext[i0] + w * ext[i0 + 1])
+    return np.array(out)
 
 
 
@@ -158,7 +178,7 @@ def CTSlice(sinogram: np.ndarray, max_angle = 360.0):
 
 
     
-    ImageShow.show(Image.fromarray(np.real(G)))
+    #ImageShow.show(Image.fromarray(np.real(G)))
 
     spec2D = np.zeros((N, N), dtype=np.complex128)
 
@@ -332,7 +352,7 @@ def main(args):
     # imfft_im = Image.fromarray(np.log1p(np.abs(F_cart)))
     imfft_im = Image.fromarray(np.real(np.abs(F_cart)))
 
-    ImageShow.show(imfft_im)
+    #ImageShow.show(imfft_im)
 
     # image = np.real(fftshift(ifft2(ifftshift(imfft))))
     # image = np.real(fftshift(ifft2(ifftshift(imfft))))
@@ -367,14 +387,19 @@ def tmpmain(args):
 
     num_angles = 1000
 
-    sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
-    sinogram[0:img.size[1], 0:img.size[0]] = img
+    # crashte bij rgb/a
+    img = Image.open(args.input).convert("L")
+    sinogram = np.asarray(img, dtype=float)
+    # sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
+    # sinogram[0:img.size[1], 0:img.size[0]] = img
 
+    max_angle = args.angles or 360
     max_angle = 360 if args.angles == None else int(args.angles)
 
     print(max_angle)
 
     img_bp = FBP(sinogram, max_angle)
+
     ImageShow.show(Image.fromarray(np.real(img_bp)))
 
 if __name__ == "__main__":
@@ -384,6 +409,7 @@ if __name__ == "__main__":
     parser.add_argument("-s", "--sinogram-generation", help="Indicate if sinogram still needs to be generated for this image")
 
     args = parser.parse_args()
+    #tmpmain(args)
     tmpmain(args)
 
 
