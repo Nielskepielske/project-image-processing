@@ -74,7 +74,7 @@ def FBP(sinogram: np.ndarray, max_angle_deg=360.0, pixcount=None, distPerPix=Non
     detCount = M
 
     # noise van streaks verminderen
-    upsampled = upsample_angles(sinogram, 5)
+    upsampled = upsample_angles(sinogram, 3)
 
     filtered = filtersino(upsampled, detCount, distPerPix)
     bpj = backprojection(filtered, upsampled.shape[0], detCount, distPerPix, max_angle_deg)
@@ -327,11 +327,13 @@ def main(args):
     # ImageShow.show(sin_im)
     # img.show()
 
-    sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
-    sinogram[0:img.size[1], 0:img.size[0]] = img
+    img = Image.open(args.input).convert("L")
+    sinogram = np.asarray(img, dtype=float)
+    # sinogram = np.zeros((img.size[1], img.size[0]), dtype=float) 
+    # sinogram[0:img.size[1], 0:img.size[0]] = img
 
     ## BELANGRIJK: Dit hier hangt ervan af of de colommmen of rijen de hoek voorstellen
-    # sinogram = sinogram.T
+    sinogramT = sinogram.T
 
     # print(img.size)
 
@@ -345,7 +347,7 @@ def main(args):
     # TODO: Deze functie deftig schrijven
     # F_cart = CTSlice(sinogram, 180)
 
-    F_cart = CTSlice(sinogram, max_angle)
+    F_cart = CTSlice(sinogramT, max_angle)
 
     # imfft = to_polar_coords(np.ndarray())
     #
@@ -410,6 +412,6 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     #tmpmain(args)
-    tmpmain(args)
+    main(args)
 
 
